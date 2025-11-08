@@ -1,0 +1,53 @@
+var terraclimate = ee.ImageCollection("ECMWF/ERA5/DAILY");
+var geometryc = ee.Geometry.Point([80.28677931162174, 13.064665579109468]);
+var geometry10 = ee.Geometry.Point([80.19456, 13.064665579109468]);
+var geometry20 = ee.Geometry.Point([79.82568, 13.064665579109468]);
+var geometry = ee.Geometry.Point([79.82568, 13.064665579109468]);
+
+Map.addLayer(geometry, {color: 'red'}, 'Coast');
+Map.centerObject(geometry);
+
+var filtered = terraclimate
+  .filter(ee.Filter.date('2010-01-01', '2025-01-01'))
+  .filter(ee.Filter.calendarRange(3, 5, 'month'))
+  .filter(ee.Filter.bounds(geometry));
+
+var processImage = function(image) {
+  var date = image.date().format('YYYY-MM-dd');
+
+  var tmin_c = image.select('minimum_2m_air_temperature').subtract(273.15).rename('T_Min_C');
+  var tmax_c = image.select('maximum_2m_air_temperature').subtract(273.15).rename('T_Max_C');
+  var tmean_c = image.select('mean_2m_air_temperature').subtract(273.15).rename('T_Mean_C');
+
+  var temp_image = tmin_c.addBands(tmax_c).addBands(tmean_c);
+
+  var stats = temp_image.reduceRegion({
+    reducer: ee.Reducer.mean(), 
+    geometry: geometry,
+    scale: 10000, 
+    bestEffort: true 
+  });
+
+  return ee.Feature(null, stats).set('Date', date);
+};
+
+var daily_temp_features = filtered.map(processImage);
+
+var last_image = filtered.limit(1, 'system:time_end', false).first();
+var last_mean_temp = last_image.select('mean_2m_air_temperature').subtract(273.15);
+
+var tempVis = {
+  min: -20, 
+  max: 40,  
+  palette: ['blue', 'cyan', 'green', 'yellow', 'orange', 'red']
+};
+
+Map.addLayer(last_mean_temp, tempVis, 'Last Day Mean Temp (C)');
+
+Export.table.toDrive({
+  collection: daily_temp_features,
+  description: 'DAILY_TEMP_EXPORT',
+  folder: 'TempAnalysis', // Change this folder name if you want
+  fileNamePrefix: 'daily_temp_5_years_20km',
+  fileFormat: 'CSV'
+});
